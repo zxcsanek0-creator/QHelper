@@ -14,20 +14,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Find project
+      - name: Unpack zip
         run: |
-          find_project() { grep -rl '"QHelper"' --include=settings.gradle.kts . | head -1; }
-          FILE=$(find_project)
-          if [ -z "$FILE" ]; then
-            for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z"; done
-            FILE=$(find_project)
+          for z in *.zip; do
+            [ -f "$z" ] || continue
+            TMP=$(mktemp -d)
+            unzip -q "$z" -d "$TMP"
+            FILE=$(find "$TMP" -name settings.gradle.kts | head -1)
+            [ -n "$FILE" ] || continue
+            SRC=$(dirname "$FILE")
+            rm -rf "$SRC/.github" app StudyHelper
+            cp -a "$SRC"/. .
+            rm "$z"
+          done
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if ! git diff --cached --quiet; then
+            git commit -m "Unpack project"
+            git push
           fi
-          if [ -z "$FILE" ]; then
-            echo "::error::Проект QHelper не найден. Загрузи файлы из QHelper.zip"
-            ls -R
-            exit 1
-          fi
-          echo "PROJECT=$(dirname "$FILE")" >> "$GITHUB_ENV"
       - name: Next version
         run: |
           git fetch --tags --force
@@ -41,11 +47,11 @@ jobs:
           packages: 'platform-tools'
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - run: gradle -p "$PROJECT" assembleDebug --no-daemon
-      - run: cp "$PROJECT/app/build/outputs/apk/debug/app-debug.apk" "QHelper-1.$VERSION_MINOR.apk"
+      - run: gradle assembleDebug --no-daemon
+      - run: cp app/build/outputs/apk/debug/app-debug.apk "QHelper-1.$VERSION_MINOR.apk"
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: QHelper-*.apk }
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "v1.$VERSION_MINOR" QHelper-*.apk --target "$GITHUB_SHA" --title "QHelper 1.$VERSION_MINOR" --generate-notes
+        run: gh release create "v1.$VERSION_MINOR" QHelper-*.apk --target "$(git rev-parse HEAD)" --title "QHelper 1.$VERSION_MINOR" --generate-notes
