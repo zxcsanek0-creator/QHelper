@@ -14,6 +14,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
+      - name: Find project
+        run: |
+          find_project() { grep -rl '"QHelper"' --include=settings.gradle.kts . | head -1; }
+          FILE=$(find_project)
+          if [ -z "$FILE" ]; then
+            for z in *.zip; do [ -f "$z" ] && unzip -o -q "$z"; done
+            FILE=$(find_project)
+          fi
+          if [ -z "$FILE" ]; then
+            echo "::error::Проект QHelper не найден. Загрузи файлы из QHelper.zip"
+            ls -R
+            exit 1
+          fi
+          echo "PROJECT=$(dirname "$FILE")" >> "$GITHUB_ENV"
       - name: Next version
         run: |
           git fetch --tags --force
@@ -27,8 +41,8 @@ jobs:
           packages: 'platform-tools'
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.9' }
-      - run: gradle assembleDebug --no-daemon
-      - run: cp app/build/outputs/apk/debug/app-debug.apk "QHelper-1.$VERSION_MINOR.apk"
+      - run: gradle -p "$PROJECT" assembleDebug --no-daemon
+      - run: cp "$PROJECT/app/build/outputs/apk/debug/app-debug.apk" "QHelper-1.$VERSION_MINOR.apk"
       - uses: actions/upload-artifact@v4
         with: { name: apk, path: QHelper-*.apk }
       - name: Release
